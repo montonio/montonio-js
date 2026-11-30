@@ -119,7 +119,7 @@ The Order must carry the same `sessionUuid` as the checkout. With several paymen
 ### 4. After the payment
 
 - **A payment that finishes on your page** (a card, Google Pay) calls `onSuccess`. Send the shopper to `result.returnUrl`.
-- **A payment that continues elsewhere** (a bank, MobilePay, Apple Pay, 3DS at the card's bank) takes the whole window there, behind a full-screen spinner. `onSuccess` is not called: the shopper comes back to the `returnUrl` of your Order, as in the redirect checkout.
+- **A payment that continues elsewhere** (a bank, MobilePay, Apple Pay, 3DS at the card's bank) takes the whole window there. The SDK shows nothing of its own while the browser leaves, so keep your button's loading state on until `onSuccess` or `onError`. `onSuccess` is not called: the shopper comes back to the `returnUrl` of your Order, as in the redirect checkout.
 
 Both ways the `returnUrl` carries the `order-token` query parameter. Validate it on your server before fulfilling the order.
 
@@ -149,7 +149,6 @@ Every error has a `name` and a `message` that says what to change.
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `await checkout.initialize('#container')`       | `await checkout.element('payment', { paymentMethod: 'cardPayments' }).mount('#container')` |
 | `checkout.isValid`, `checkout.loaded`           | `element.isValid`, `element.mounted`                                                       |
-| 3DS at the card's bank opened by the SDK        | The same, now behind a full-screen spinner                                                 |
 | `updateOptions({ locale })` only after mounting | `updateOptions({ locale, country })` at any time                                           |
 
 `validateOrReject()`, `submitPayment()`, `destroy()` and the three callbacks are unchanged.
