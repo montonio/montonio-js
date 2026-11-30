@@ -6,6 +6,8 @@ import { MessagingService } from '../../services';
  * Iframe component for rendering and communicating with iframes
  */
 export class Iframe {
+    /** The only origin this iframe's messages are accepted from and sent to */
+    public readonly origin: string;
     private readonly element: HTMLIFrameElement;
     private readonly options: IframeOptions;
     private readonly defaultStyles: Partial<CSSStyleDeclaration> = {
@@ -19,6 +21,7 @@ export class Iframe {
 
     constructor(options: IframeOptions) {
         this.options = options;
+        this.origin = new URL(options.src).origin;
         this.resizeOnHeightChange = options.resizeOnHeightChange ?? true;
         this.element = document.createElement('iframe');
         this.messagingService = new MessagingService();

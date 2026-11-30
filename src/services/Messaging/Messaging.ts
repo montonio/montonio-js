@@ -4,14 +4,11 @@ import { MontonioLogger } from '../Logging/Logging';
 
 /**
  * Service for sending and receiving messages between iframes.
- * Meant to be initialized separately for each component
- * to clearly separate message subscriptions for each component.
+ * Each element has its own, so the subscriptions of two elements never mix.
  */
 export class MessagingService {
     /**
-     * Each message type can have only one handler function but multiple source windows.
-     * For example, the "payment complete" message can be listened to from both the MontonioCheckout
-     * component and the PaymentAuth (3DS) component - handled by the same callback.
+     * Each message type has one handler function.
      */
     private readonly logger = new MontonioLogger('MessagingService');
     private subscriptions: Map<MessageTypeEnum, MessageSubscription> = new Map();
@@ -55,20 +52,6 @@ export class MessagingService {
     }
 
     /**
-     * Add an iframe to an existing subscription
-     */
-    public addIframeToSubscription(messageType: MessageTypeEnum, iframe: Iframe): void {
-        const subscription = this.subscriptions.get(messageType);
-        if (!subscription) {
-            throw new Error(`Subscription for '${messageType}' not found`);
-        }
-
-        if (!subscription.sources.includes(iframe)) {
-            subscription.sources.push(iframe);
-        }
-    }
-
-    /**
      * Wait for a specific message type from a specific source Iframe
      * @param messageType The message type to wait for
      * @param iframe Iframe object to listen to
@@ -106,9 +89,8 @@ export class MessagingService {
     /**
      * Post a message to a specific iframe window
      */
-    public postMessage(iframe: Iframe, messageData: Messages, targetOrigin: string = '*'): void {
-        const target = iframe.getContentWindow();
-        target.postMessage(messageData, targetOrigin);
+    public postMessage(iframe: Iframe, messageData: Messages): void {
+        iframe.getContentWindow().postMessage(messageData, iframe.origin);
     }
 
     /**
@@ -117,7 +99,7 @@ export class MessagingService {
     public removeIframeFromSubscription(messageType: MessageTypeEnum, iframe: Iframe): void {
         const subscription = this.subscriptions.get(messageType);
         if (!subscription) {
-            throw new Error(`Subscription for '${messageType}' not found`);
+            return;
         }
 
         subscription.sources = subscription.sources.filter((source) => source !== iframe);
@@ -155,12 +137,13 @@ export class MessagingService {
                     return;
                 }
 
-                // Check if the event source matches any of the specified sources.
+                // The message must come from the window of a subscribed iframe, while that window
+                // still shows the page we put in it.
                 // contentWindow is resolved lazily here — the iframe must be loaded
                 // to have sent a message, so getContentWindow() is safe at this point.
                 const sourceMatches = subscription.sources.some((source) => {
                     try {
-                        return source.getContentWindow() === event.source;
+                        return source.getContentWindow() === event.source && source.origin === event.origin;
                     } catch (error) {
                         this.logger.error('Failed to resolve contentWindow object for Iframe', error, { event });
                         return false;

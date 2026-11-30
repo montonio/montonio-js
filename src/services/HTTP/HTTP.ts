@@ -1,3 +1,5 @@
+import { MontonioApiError } from '../../common/exceptions/exceptions';
+
 /**
  * HTTP Service for making API requests
  * Handles GET, POST, and PATCH requests with JSON data
@@ -63,7 +65,9 @@ export class HTTPService {
             const response = await fetch(url, options);
 
             if (!response.ok) {
-                throw new Error(`HTTP error ${response.status}: ${response.statusText}`);
+                const body = await response.json().catch(() => null);
+                const detail = [body?.message ?? response.statusText].flat().join('; ');
+                throw new MontonioApiError(response.status, detail);
             }
 
             const result = await response.json();
