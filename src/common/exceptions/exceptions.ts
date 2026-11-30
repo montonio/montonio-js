@@ -71,7 +71,7 @@ export class MontonioUsageError extends Error {
 
 const API_ERROR_FIXES: Record<string, string> = {
     ELEMENT_NOT_AVAILABLE:
-        "This store can embed only card payments for now. Mount element('payment', { paymentMethod: 'cardPayments' }), or ask Montonio to enable the unified checkout for the store.",
+        "montonio-js 2.x needs Montonio's unified checkout, which this store does not have yet. Ask Montonio to enable it; until then montonio-js 1.x embeds card payments.",
 };
 
 /** Montonio's API refused a request. `detail` is the API's own reason; the message adds the fix when we know it. */

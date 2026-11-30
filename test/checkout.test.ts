@@ -197,12 +197,12 @@ describe('MontonioCheckout', () => {
         expect(page.location.assign).not.toHaveBeenCalled();
     });
 
-    it("passes on the API's reason and the fix when the store cannot embed the element", async () => {
+    it("passes on the API's reason and the fix when the store is not on the unified checkout", async () => {
         answer(400, { statusCode: 400, message: 'ELEMENT_NOT_AVAILABLE' });
         const element = newCheckout().element('payment', { paymentMethod: 'paymentInitiation' });
 
         await expect(element.mount(fakeElement('div') as unknown as HTMLElement)).rejects.toThrow(
-            /ELEMENT_NOT_AVAILABLE.*cardPayments.*unified checkout/,
+            /ELEMENT_NOT_AVAILABLE.*unified checkout.*montonio-js 1\.x/,
         );
         expect(element.mounted).toBe(false);
     });

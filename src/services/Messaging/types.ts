@@ -18,7 +18,6 @@ export enum MessageTypeEnum {
     CHECKOUT_START_PAYMENT_AUTH = 'montonio:checkout.startPaymentAuth',
     CHECKOUT_PAYMENT_COMPLETED = 'montonio:checkout.paymentCompleted',
     CHECKOUT_PAYMENT_FAILED = 'montonio:checkout.paymentFailed',
-    CHECKOUT_SEND_PAYMENT_FAILED_DATA = 'montonio:checkout.sendPaymentFailedData',
     CHECKOUT_HEIGHT_CHANGED = 'montonio:checkout.heightChanged',
     CHECKOUT_VALIDATE_FIELDS = 'montonio:checkout.validateFields',
     CHECKOUT_VALIDATE_FIELDS_RESULT = 'montonio:checkout.validateFieldsResult',
@@ -62,10 +61,6 @@ export type Messages =
       }
     | {
           name: MessageTypeEnum.CHECKOUT_PAYMENT_FAILED;
-          payload: PaymentFailedMessageData;
-      }
-    | {
-          name: MessageTypeEnum.CHECKOUT_SEND_PAYMENT_FAILED_DATA;
           payload: PaymentFailedMessageData;
       }
     | {

@@ -40,6 +40,8 @@ The following examples use the async/await syntax. If you are using `<script>` t
 
 # Usage
 
+montonio-js 2.x needs Montonio's unified checkout enabled for the store, sandbox stores included. Ask Montonio to enable it. A store without it embeds card payments with [montonio-js 1.x](https://www.npmjs.com/package/@montonio/montonio-js/v/1.2.0).
+
 Your server creates a Montonio Session and hands its UUID to the page. Follow the [Embedded Cards](https://docs.montonio.com/api/stargate/guides/embedded-cards) guide for the server side: creating the session and the order is the same for every element.
 
 ```javascript
@@ -141,7 +143,7 @@ Every error has a `name` and a `message` that says what to change.
 
 # Upgrading from 1.x
 
-1.x keeps working and stays at `https://js.montonio.com/1.x.x/montonio.umd.js`.
+1.x keeps working and stays at `https://js.montonio.com/1.x.x/montonio.umd.js`. Upgrade once the unified checkout is enabled for your store.
 
 | 1.x                                             | 2.x                                                                                        |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------ |

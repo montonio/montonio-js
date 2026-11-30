@@ -200,13 +200,6 @@ export class PaymentElement {
             MessageTypeEnum.CHECKOUT_PAYMENT_FAILED,
             (message) => {
                 this.logger.warn('Checkout payment failed', message);
-
-                // Send the error back to the iframe to be displayed above the payment form
-                messagingService.postMessage(iframe, {
-                    name: MessageTypeEnum.CHECKOUT_SEND_PAYMENT_FAILED_DATA,
-                    payload: message.payload,
-                });
-
                 this.host.failed(new PaymentFailedError(message.payload));
             },
             iframe,
