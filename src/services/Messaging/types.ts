@@ -1,14 +1,4 @@
 import { ActionRequiredActionEnum, LocaleEnum } from '../../components/MontonioCheckout/types';
-import type { Iframe } from '../../components';
-
-export interface MessageSubscription {
-    handler: (message: Messages) => void;
-    sources: Iframe[];
-}
-
-export interface MessageOptions {
-    targetOrigin?: string;
-}
 
 export enum MessageTypeEnum {
     CHECKOUT_PAYMENT_COMPONENT_READY = 'montonio:checkout.paymentComponentReady',

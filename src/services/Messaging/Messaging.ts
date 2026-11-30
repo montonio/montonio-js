@@ -1,167 +1,91 @@
-import { MessageByType, Messages, MessageSubscription, MessageTypeEnum } from './types';
-import { Iframe } from '../../components';
+import { MessageByType, Messages, MessageTypeEnum } from './types';
+import type { Iframe } from '../../components';
 import { MontonioLogger } from '../Logging/Logging';
 
+type MessageHandler = (message: Messages) => void;
+
 /**
- * Service for sending and receiving messages between iframes.
- * Each element has its own, so the subscriptions of two elements never mix.
+ * Sends messages to one iframe and hears only that iframe.
  */
 export class MessagingService {
-    /**
-     * Each message type has one handler function.
-     */
     private readonly logger = new MontonioLogger('MessagingService');
-    private subscriptions: Map<MessageTypeEnum, MessageSubscription> = new Map();
-    private readonly messageHandler: (event: MessageEvent) => void;
+    private readonly handlers = new Map<MessageTypeEnum, MessageHandler>();
+    private readonly stopWaiting = new Set<() => void>();
+    private readonly onWindowMessage: (event: MessageEvent) => void;
 
-    public constructor() {
-        this.messageHandler = (event) => this.handleWindowMessage(event);
-        window.addEventListener('message', this.messageHandler);
+    public constructor(private readonly iframe: Iframe) {
+        this.onWindowMessage = (event) => this.handleWindowMessage(event);
+        window.addEventListener('message', this.onWindowMessage);
     }
 
-    /**
-     * Tear down this MessagingService: clear all subscriptions and remove
-     * the global window message listener. Call this when the owning component
-     * is being disposed to avoid leaking listeners across the page lifetime.
-     */
     public destroy(): void {
-        this.clearAllSubscriptions();
-        window.removeEventListener('message', this.messageHandler);
+        this.stopWaiting.forEach((stop) => stop());
+        this.handlers.clear();
+        window.removeEventListener('message', this.onWindowMessage);
     }
 
-    /**
-     * Subscribe to messages of a specific type from a specific source iframe.
-     * @param messageType The message type to listen for.
-     * @param handler Handler function to call when the message is received.
-     * @param iframe Iframe object to listen to.
-     * @returns Subscription ID that can be used to unsubscribe.
-     */
-    public subscribe<T extends MessageTypeEnum>(
-        messageType: T,
-        handler: (message: MessageByType<T>) => void,
-        iframe: Iframe,
-    ): void {
-        if (this.subscriptions.has(messageType)) {
+    public subscribe<T extends MessageTypeEnum>(messageType: T, handler: (message: MessageByType<T>) => void): void {
+        if (this.handlers.has(messageType)) {
             throw new Error(`Subscription for '${messageType}' already exists`);
         }
 
-        this.subscriptions.set(messageType, {
-            handler: handler as (message: Messages) => void,
-            sources: [iframe],
-        });
+        this.handlers.set(messageType, handler as MessageHandler);
     }
 
     /**
-     * Wait for a specific message type from a specific source Iframe
-     * @param messageType The message type to wait for
-     * @param iframe Iframe object to listen to
-     * @param timeout Timeout in milliseconds
-     * @returns Promise that resolves when the message is received or rejects on timeout
+     * Rejects when the message has not come in time, or when the service is destroyed first.
      */
-    public waitForMessage<T extends MessageTypeEnum>(
-        messageType: T,
-        iframe: Iframe,
-        timeout = 30000,
-    ): Promise<MessageByType<T>> {
+    public waitForMessage<T extends MessageTypeEnum>(messageType: T, timeout = 30000): Promise<MessageByType<T>> {
         return new Promise((resolve, reject) => {
-            // Timeout to remove subscription and reject promise
-            const timeoutId = setTimeout(() => {
-                this.removeIframeFromSubscription(messageType, iframe);
-                reject(new Error(`Message ${messageType} timeout after ${timeout}ms`));
-            }, timeout);
+            const giveUp = (reason: string): void => {
+                clearTimeout(timeoutId);
+                this.stopWaiting.delete(stop);
+                this.handlers.delete(messageType);
+                reject(new Error(reason));
+            };
+            const stop = (): void => giveUp(`Stopped waiting for ${messageType}`);
+            const timeoutId = setTimeout(() => giveUp(`Message ${messageType} timeout after ${timeout}ms`), timeout);
+            this.stopWaiting.add(stop);
 
-            /**
-             * Add the temporary subscription which will be immediately cleared
-             * by the handler function upon receiving the message
-             */
-            this.subscribe<T>(
-                messageType,
-                (message: MessageByType<T>) => {
-                    clearTimeout(timeoutId);
-                    this.removeIframeFromSubscription(messageType, iframe);
-                    resolve(message);
-                },
-                iframe,
-            );
+            this.subscribe<T>(messageType, (message) => {
+                clearTimeout(timeoutId);
+                this.stopWaiting.delete(stop);
+                this.handlers.delete(messageType);
+                resolve(message);
+            });
         });
     }
 
-    /**
-     * Post a message to a specific iframe window
-     */
-    public postMessage(iframe: Iframe, messageData: Messages): void {
-        iframe.getContentWindow().postMessage(messageData, iframe.origin);
+    public postMessage(message: Messages): void {
+        this.iframe.getContentWindow().postMessage(message, this.iframe.origin);
     }
 
-    /**
-     * Remove an iframe from a subscription's sources
-     */
-    public removeIframeFromSubscription(messageType: MessageTypeEnum, iframe: Iframe): void {
-        const subscription = this.subscriptions.get(messageType);
-        if (!subscription) {
+    private handleWindowMessage(event: MessageEvent): void {
+        const message = event.data;
+        if (!message || typeof message !== 'object' || !message.name) {
             return;
         }
 
-        subscription.sources = subscription.sources.filter((source) => source !== iframe);
+        const handler = this.handlers.get(message.name);
+        if (!handler || !this.isFromIframe(event)) {
+            return;
+        }
 
-        // Delete the subscription if it has no sources left
-        if (subscription.sources.length === 0) {
-            this.subscriptions.delete(messageType);
+        try {
+            handler(message);
+        } catch (error) {
+            this.logger.error('Error in message handler', error);
         }
     }
 
-    /**
-     * Clear all subscriptions
-     */
-    private clearAllSubscriptions(): void {
-        this.subscriptions.clear();
-    }
-
-    /**
-     * Handle a window 'message' event: route it to any matching subscription
-     * whose source iframe sent it.
-     */
-    private handleWindowMessage(event: MessageEvent): void {
+    /** From the iframe's window, while that window still shows the page we put in it */
+    private isFromIframe(event: MessageEvent): boolean {
         try {
-            // Validate that the message is properly formatted to filter out noise
-            if (!event.data || typeof event.data !== 'object' || !event.data.name) {
-                return;
-            }
-
-            const message = event.data;
-
-            // Find the matching subscriptions and call their handler
-            this.subscriptions.forEach((subscription, key) => {
-                // Check if message type matches
-                if (key !== message.name) {
-                    return;
-                }
-
-                // The message must come from the window of a subscribed iframe, while that window
-                // still shows the page we put in it.
-                // contentWindow is resolved lazily here — the iframe must be loaded
-                // to have sent a message, so getContentWindow() is safe at this point.
-                const sourceMatches = subscription.sources.some((source) => {
-                    try {
-                        return source.getContentWindow() === event.source && source.origin === event.origin;
-                    } catch (error) {
-                        this.logger.error('Failed to resolve contentWindow object for Iframe', error, { event });
-                        return false;
-                    }
-                });
-                if (!sourceMatches) {
-                    return;
-                }
-
-                // Call the handler
-                try {
-                    subscription.handler(message);
-                } catch (error) {
-                    this.logger.error('Error in message handler', error);
-                }
-            });
+            return this.iframe.getContentWindow() === event.source && this.iframe.origin === event.origin;
         } catch (error) {
-            this.logger.error('Error processing iframe message', error);
+            this.logger.error('Failed to resolve contentWindow object for Iframe', error, { event });
+
+            return false;
         }
     }
 }

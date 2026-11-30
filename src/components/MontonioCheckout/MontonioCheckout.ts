@@ -20,7 +20,7 @@ export class MontonioCheckout {
     private readonly logger = new MontonioLogger('MontonioCheckout');
     private readonly options: CheckoutOptions;
     private readonly environment: EnvironmentOptions;
-    private elements: PaymentElement[] = [];
+    private readonly elements: PaymentElement[] = [];
 
     constructor(options: CheckoutOptions) {
         this.options = { ...options };
@@ -95,7 +95,6 @@ export class MontonioCheckout {
      */
     public destroy(): void {
         this.elements.forEach((element) => element.unmount());
-        this.elements = [];
     }
 
     private payingElement(element?: PaymentElement): PaymentElement {
@@ -142,9 +141,9 @@ export class MontonioCheckout {
 
         while (attempts < MAX_ATTEMPTS) {
             try {
+                attempts++;
                 this.logger.info(`Fetching return URL from [${url}]`);
                 const result = await HTTPService.instance.get<ReturnUrlResponse>(url);
-                attempts++;
                 if (result?.merchantReturnUrl) {
                     return {
                         returnUrl: result.merchantReturnUrl,
@@ -156,7 +155,6 @@ export class MontonioCheckout {
                 this.logger.error(`Error fetching return URL from [${url}]`, error);
             }
 
-            // Wait for 1 second before the next attempt
             if (attempts < MAX_ATTEMPTS) {
                 await new Promise((resolve) => setTimeout(resolve, DELAY_BETWEEN_ATTEMPTS_IN_MS));
             }

@@ -9,7 +9,7 @@ import {
 } from '../MontonioCheckout/types';
 import { EnvironmentOptions } from '../../services/Config/types';
 import { Messages, MessageTypeEnum } from '../../services/Messaging';
-import { ConfigService, HTTPService, MessagingService, MontonioLogger } from '../../services';
+import { ConfigService, HTTPService, MontonioLogger } from '../../services';
 import { getElement, navigate } from '../../utils';
 import type { NavigateOptions } from '../../utils/Navigate/Navigate';
 import {
@@ -42,8 +42,9 @@ export class PaymentElement {
 
     private readonly logger = new MontonioLogger('PaymentElement');
     private mounting = false;
+    /** Goes up with every mount and unmount, so a mount() that unmount() overtook can tell */
+    private run = 0;
     private iframe: Iframe | null = null;
-    private messagingService: MessagingService | null = null;
 
     /** @internal */
     constructor(
@@ -53,7 +54,7 @@ export class PaymentElement {
     ) {}
 
     /**
-     * Put the element on the page. Resolves once the shopper can use it.
+     * Put the element on the page. Resolves once the shopper can use it, or once the element is unmounted.
      * @param target - Where to put it. Can be a CSS selector or an HTMLElement.
      */
     public async mount(target: string | HTMLElement): Promise<void> {
@@ -62,25 +63,27 @@ export class PaymentElement {
         }
         const mountElement = getElement(target);
         const { locale, country } = this.host.options;
+        const run = ++this.run;
+        const overtaken = (): boolean => run !== this.run;
 
         this.mounting = true;
         try {
             this.logger.info(`Mounting the ${this.name} element`, { options: this.options });
             const { url } = await this.fetchGatewayUrl({ locale, country });
+            if (overtaken()) {
+                return;
+            }
 
-            const messagingService = new MessagingService();
             const iframe = new Iframe({ src: url, mountElement });
-            this.messagingService = messagingService;
             this.iframe = iframe;
             iframe.mount();
 
-            await messagingService
-                .waitForMessage(MessageTypeEnum.CHECKOUT_PAYMENT_COMPONENT_READY, iframe)
-                .catch(() => {
-                    throw new ElementLoadTimeoutError(iframe.origin);
-                });
+            await iframe.messages.waitForMessage(MessageTypeEnum.CHECKOUT_PAYMENT_COMPONENT_READY).catch(() => {
+                throw new ElementLoadTimeoutError(iframe.origin);
+            });
 
-            this.setUpListeners(iframe, messagingService);
+            this.setUpListeners(iframe);
+            this.mounting = false;
             this.mounted = true;
             this.logger.info(`Mounted the ${this.name} element`);
 
@@ -90,11 +93,12 @@ export class PaymentElement {
                 country: this.host.options.country !== country ? this.host.options.country : undefined,
             });
         } catch (error) {
+            if (overtaken()) {
+                return;
+            }
             this.logger.error(`Error mounting the ${this.name} element`, error);
             this.unmount();
             throw error;
-        } finally {
-            this.mounting = false;
         }
     }
 
@@ -102,10 +106,10 @@ export class PaymentElement {
      * Take the element off the page
      */
     public unmount(): void {
+        this.run++;
+        this.mounting = false;
         this.iframe?.unmount();
         this.iframe = null;
-        this.messagingService?.destroy();
-        this.messagingService = null;
         this.mounted = false;
         this.isValid = false;
     }
@@ -141,11 +145,11 @@ export class PaymentElement {
     }
 
     private post(message: Messages): void {
-        if (!this.mounted || !this.iframe || !this.messagingService) {
+        if (!this.mounted || !this.iframe) {
             throw new MontonioCheckoutNotInitializedError();
         }
 
-        this.messagingService.postMessage(this.iframe, message);
+        this.iframe.messages.postMessage(message);
     }
 
     private async fetchGatewayUrl({ locale, country }: UpdatableCheckoutOptions): Promise<GatewayUrlResponse> {
@@ -178,71 +182,61 @@ export class PaymentElement {
         }
     }
 
-    private setUpListeners(iframe: Iframe, messagingService: MessagingService): void {
-        messagingService.subscribe(
-            MessageTypeEnum.CHECKOUT_PAYMENT_FORM_CHANGED,
-            ({ payload }) => {
-                this.isValid = payload.isValid;
-            },
-            iframe,
+    private setUpListeners(iframe: Iframe): void {
+        const { messages } = iframe;
+
+        // The iframe loads again after a failed redirect and after the browser's Back, with the options of its first load
+        messages.subscribe(MessageTypeEnum.CHECKOUT_PAYMENT_COMPONENT_READY, () => this.update(this.host.options));
+
+        messages.subscribe(MessageTypeEnum.CHECKOUT_PAYMENT_FORM_CHANGED, ({ payload }) => {
+            this.isValid = payload.isValid;
+        });
+
+        messages.subscribe(MessageTypeEnum.CHECKOUT_PAYMENT_COMPLETED, (message) => {
+            this.logger.info('Checkout payment completed', { event: message });
+            this.host.paymentCompleted(message.payload.paymentIntentUuid);
+        });
+
+        messages.subscribe(MessageTypeEnum.CHECKOUT_PAYMENT_FAILED, (message) => {
+            this.logger.warn('Checkout payment failed', message);
+            this.host.failed(new PaymentFailedError(message.payload));
+        });
+
+        messages.subscribe(MessageTypeEnum.CHECKOUT_VALIDATE_FIELDS_RESULT, (message) => {
+            this.logger.info('Checkout validate fields result', { event: message });
+            if (!message.payload.isValid) {
+                this.host.failed(new ValidationError());
+            }
+        });
+
+        messages.subscribe(MessageTypeEnum.CHECKOUT_ACTION_REQUIRED, ({ payload }) =>
+            this.host.actionRequired(payload),
         );
 
-        messagingService.subscribe(
-            MessageTypeEnum.CHECKOUT_PAYMENT_COMPLETED,
-            (message) => {
-                this.logger.info('Checkout payment completed', { event: message });
-                this.host.paymentCompleted(message.payload.paymentIntentUuid);
-            },
-            iframe,
+        messages.subscribe(MessageTypeEnum.CHECKOUT_REDIRECT, ({ payload }) =>
+            this.leave(iframe, { url: payload.redirectUrl }),
         );
 
-        messagingService.subscribe(
-            MessageTypeEnum.CHECKOUT_PAYMENT_FAILED,
-            (message) => {
-                this.logger.warn('Checkout payment failed', message);
-                this.host.failed(new PaymentFailedError(message.payload));
-            },
-            iframe,
-        );
-
-        messagingService.subscribe(
-            MessageTypeEnum.CHECKOUT_VALIDATE_FIELDS_RESULT,
-            (message) => {
-                this.logger.info('Checkout validate fields result', { event: message });
-                if (!message.payload.isValid) {
-                    this.host.failed(new ValidationError());
-                }
-            },
-            iframe,
-        );
-
-        messagingService.subscribe(
-            MessageTypeEnum.CHECKOUT_ACTION_REQUIRED,
-            ({ payload }) => this.host.actionRequired(payload),
-            iframe,
-        );
-
-        messagingService.subscribe(
-            MessageTypeEnum.CHECKOUT_REDIRECT,
-            ({ payload }) => this.leave({ url: payload.redirectUrl }),
-            iframe,
-        );
-
-        messagingService.subscribe(
-            MessageTypeEnum.CHECKOUT_START_PAYMENT_AUTH,
-            ({ payload: { paymentAuthData } }) =>
-                this.leave({
-                    url: paymentAuthData.redirectUrl,
-                    method: paymentAuthData.redirectMethod,
-                    fields: paymentAuthData.formData,
-                }),
-            iframe,
+        messages.subscribe(MessageTypeEnum.CHECKOUT_START_PAYMENT_AUTH, ({ payload: { paymentAuthData } }) =>
+            this.leave(iframe, {
+                url: paymentAuthData.redirectUrl,
+                method: paymentAuthData.redirectMethod,
+                fields: paymentAuthData.formData,
+            }),
         );
     }
 
     /** The payment goes on in the whole window: a bank, a wallet's app, 3DS at the card's bank */
-    private leave(options: NavigateOptions): void {
+    private leave(iframe: Iframe, options: NavigateOptions): void {
         this.logger.info('Leaving the page to continue the payment', { url: options.url });
-        navigate(options).catch((error: Error) => this.host.failed(error));
+        navigate(options).catch((error: Error) => {
+            if (this.iframe !== iframe) {
+                return;
+            }
+            // The iframe still waits for the window to leave: only a fresh load lets the shopper pay again
+            this.isValid = false;
+            iframe.reload();
+            this.host.failed(error);
+        });
     }
 }

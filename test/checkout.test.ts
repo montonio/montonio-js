@@ -13,6 +13,7 @@ import { MontonioCheckout, PaymentElement } from '../src';
 
 const CHECKOUT_ORIGIN = 'https://checkout.example';
 const sessionUuid = '0b9ad9c4-6b8f-4d9c-8a53-6f5d4f0f6b11';
+const gatewayUrl = { url: `${CHECKOUT_ORIGIN}/pay?sessionUuid=${sessionUuid}&mode=embedded` };
 
 interface FakeElement {
     tag: string;
@@ -42,14 +43,30 @@ describe('MontonioCheckout', () => {
             submit: vi.fn(),
         };
         if (tag === 'iframe') {
+            let src = '';
+            element.loads = 0;
+            Object.defineProperty(element, 'src', {
+                get: () => src,
+                set: (value: string) => {
+                    src = value;
+                    (element.loads as number)++;
+                },
+            });
             frames.push(element);
         }
 
         return element;
     };
 
+    const response = (status: number, body: object): object => ({
+        ok: status < 400,
+        status,
+        statusText: 'Bad Request',
+        json: async () => body,
+    });
+
     const answer = (status: number, body: object): void => {
-        fetchMock.mockResolvedValue({ ok: status < 400, status, statusText: 'Bad Request', json: async () => body });
+        fetchMock.mockResolvedValue(response(status, body));
     };
 
     const receive = (frame: FakeElement, name: string, payload?: object, origin = CHECKOUT_ORIGIN): void => {
@@ -81,7 +98,7 @@ describe('MontonioCheckout', () => {
         fetchMock = vi.fn();
         onSuccess = vi.fn();
         onError = vi.fn();
-        answer(200, { url: `${CHECKOUT_ORIGIN}/pay?sessionUuid=${sessionUuid}&mode=embedded` });
+        answer(200, gatewayUrl);
 
         (['log', 'warn', 'error'] as const).forEach((level) => vi.spyOn(console, level).mockImplementation(() => {}));
         vi.stubGlobal('window', page);
@@ -91,6 +108,7 @@ describe('MontonioCheckout', () => {
     });
 
     afterEach(() => {
+        vi.useRealTimers();
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
     });
@@ -217,7 +235,102 @@ describe('MontonioCheckout', () => {
         ).rejects.toThrow('Montonio API answered 400: element must be one of the following values: payment.');
     });
 
-    it('refuses a country that is not a two-letter code', () => {
+    it('refuses a country that is not a two-letter code, and takes an empty one as none', () => {
         expect(() => newCheckout({ country: 'Estonia' })).toThrow(/country must be a two-letter country code/);
+        expect(() => newCheckout({ country: '' })).not.toThrow();
+    });
+
+    it('puts nothing on the page when it is destroyed while it asks for the element', async () => {
+        let respond!: (response: object) => void;
+        fetchMock.mockReturnValue(new Promise((resolve) => (respond = resolve)));
+        const checkout = newCheckout();
+        const element = checkout.element('payment');
+        const mounting = element.mount(fakeElement('div') as unknown as HTMLElement);
+
+        checkout.destroy();
+        respond(response(200, gatewayUrl));
+        await mounting;
+
+        expect(frames).toHaveLength(0);
+        expect(element.mounted).toBe(false);
+    });
+
+    it('can be mounted again at once after an unmount while it loads, also on a destroyed checkout', async () => {
+        const checkout = newCheckout();
+        const element = checkout.element('payment');
+        const loading = element.mount(fakeElement('div') as unknown as HTMLElement);
+        await vi.waitFor(() => expect(frames).toHaveLength(1));
+
+        checkout.destroy();
+        await loading;
+        const frame = await mount(element);
+
+        checkout.submitPayment(element);
+        expect(frame.contentWindow.postMessage).toHaveBeenCalledWith(
+            { name: 'montonio:checkout.submitPayment' },
+            CHECKOUT_ORIGIN,
+        );
+    });
+
+    it('hands the merchant the return address of a completed payment', async () => {
+        const frame = await mount(newCheckout().element('payment'));
+        answer(200, { merchantReturnUrl: 'https://shop.example/thanks', orderToken: 'token', paymentStatus: 'PAID' });
+
+        receive(frame, 'montonio:checkout.paymentCompleted', { paymentIntentUuid: 'pi-1' });
+
+        await vi.waitFor(() =>
+            expect(onSuccess).toHaveBeenCalledWith({
+                returnUrl: 'https://shop.example/thanks',
+                orderToken: 'token',
+                paymentStatus: 'PAID',
+            }),
+        );
+    });
+
+    it('gives up on the result of a completed payment after ten failed tries', async () => {
+        const frame = await mount(newCheckout().element('payment'));
+        vi.useFakeTimers();
+        fetchMock.mockClear();
+        fetchMock.mockRejectedValue(new Error('offline'));
+
+        receive(frame, 'montonio:checkout.paymentCompleted', { paymentIntentUuid: 'pi-1' });
+        await vi.advanceTimersByTimeAsync(60_000);
+
+        expect(fetchMock).toHaveBeenCalledTimes(10);
+        expect(onError).toHaveBeenCalledTimes(1);
+    });
+
+    it('starts the element over when the window never leaves, so the shopper can pay again', async () => {
+        const checkout = newCheckout({ locale: 'et' });
+        const element = checkout.element('payment');
+        const frame = await mount(element);
+        receive(frame, 'montonio:checkout.paymentFormChanged', { isValid: true });
+        checkout.updateOptions({ locale: 'fi' });
+        vi.useFakeTimers();
+
+        receive(frame, 'montonio:checkout.redirect', { redirectUrl: 'https://bank.example/pay' });
+        await vi.advanceTimersByTimeAsync(30_000);
+
+        expect(onError.mock.calls[0][0].name).toBe('REDIRECT_FAILED');
+        expect(frame.loads).toBe(2);
+        expect(element.isValid).toBe(false);
+
+        receive(frame, 'montonio:checkout.paymentComponentReady');
+        expect(frame.contentWindow.postMessage).toHaveBeenLastCalledWith(
+            { name: 'montonio:checkout.changeLocale', payload: { locale: 'fi' } },
+            CHECKOUT_ORIGIN,
+        );
+    });
+
+    it('says nothing about a redirect once the checkout is destroyed', async () => {
+        const checkout = newCheckout();
+        const frame = await mount(checkout.element('payment'));
+        vi.useFakeTimers();
+
+        receive(frame, 'montonio:checkout.redirect', { redirectUrl: 'https://bank.example/pay' });
+        checkout.destroy();
+        await vi.advanceTimersByTimeAsync(30_000);
+
+        expect(onError).not.toHaveBeenCalled();
     });
 });

@@ -88,7 +88,7 @@ const payment = checkout.element('payment');
 await payment.mount('#montonio-payment'); // a CSS selector or an HTMLElement
 ```
 
-`mount()` resolves once the shopper can use the element. `'payment'` is the whole payment step: every payment method the store offers. To show one method only, name it:
+`mount()` resolves once the shopper can use the element, or once the element is unmounted, whichever comes first. `'payment'` is the whole payment step: every payment method the store offers. To show one method only, name it:
 
 ```javascript
 const card = checkout.element('payment', { paymentMethod: 'cardPayments' }); // the card form and wallets

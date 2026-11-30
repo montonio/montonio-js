@@ -15,7 +15,7 @@ function validateLocaleAndCountry({ locale, country }: UpdatableCheckoutOptions,
         }
     }
 
-    if (country !== undefined && country !== null && !/^[A-Za-z]{2}$/.test(country)) {
+    if (country && !/^[A-Za-z]{2}$/.test(country)) {
         errors.push(`country must be a two-letter country code such as 'EE'. Received: '${country}'`);
     }
 }
@@ -31,7 +31,6 @@ export function validateCheckoutOptions(options: CheckoutOptions): void {
         throw new CheckoutOptionsValidationError(['CheckoutOptions object is required']);
     }
 
-    // Validate sessionUuid
     if (options.sessionUuid === undefined || options.sessionUuid === null) {
         errors.push('sessionUuid is required');
     } else if (typeof options.sessionUuid !== 'string') {
@@ -40,14 +39,12 @@ export function validateCheckoutOptions(options: CheckoutOptions): void {
         errors.push(`sessionUuid must be a valid UUID format. Received: '${options.sessionUuid}'`);
     }
 
-    // Validate onSuccess callback
     if (!options.onSuccess) {
         errors.push('onSuccess callback is required');
     } else if (typeof options.onSuccess !== 'function') {
         errors.push('onSuccess must be a function');
     }
 
-    // Validate onError callback
     if (!options.onError) {
         errors.push('onError callback is required');
     } else if (typeof options.onError !== 'function') {
@@ -56,7 +53,6 @@ export function validateCheckoutOptions(options: CheckoutOptions): void {
 
     validateLocaleAndCountry(options, errors);
 
-    // Validate environment (optional)
     if (options.environment !== undefined && options.environment !== null) {
         const validEnvironments = Object.values(Environment);
         if (!validEnvironments.includes(options.environment as Environment)) {
@@ -64,7 +60,6 @@ export function validateCheckoutOptions(options: CheckoutOptions): void {
         }
     }
 
-    // Throw if there are any validation errors
     if (errors.length > 0) {
         throw new CheckoutOptionsValidationError(errors);
     }
@@ -79,7 +74,6 @@ export function validateUpdatableCheckoutOptions(options: UpdatableCheckoutOptio
 
     validateLocaleAndCountry(options, errors);
 
-    // Throw if there are any validation errors
     if (errors.length > 0) {
         throw new CheckoutOptionsValidationError(errors);
     }
