@@ -52,6 +52,8 @@ import { MontonioCheckout } from '@montonio/montonio-js'; // ES Module usage. Se
 const checkout = new MontonioCheckout({
     sessionUuid: 'session-uuid', // the session your server created
     environment: 'sandbox', // defaults to 'production'
+    locale: 'et', // defaults to the store's language
+    country: 'EE', // the shopper's country: the bank list opens on it
     onSuccess: (result) => (window.location.href = result.returnUrl),
     onError: (error) => unlockYourCheckout(error),
     onActionRequired: ({ action }) => {
@@ -76,11 +78,11 @@ Create one `MontonioCheckout` per page.
 | Option             | Required | What it is                                                                                                                                                                                                               |
 | ------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `sessionUuid`      | yes      | The UUID of the session created on your server.                                                                                                                                                                          |
-| `onSuccess`        | yes      | Called with `{ returnUrl, orderToken, paymentStatus }` when a payment finishes on your page. Send the shopper to `returnUrl`.                                                                                            |
-| `onError`          | yes      | Called with an `Error` when a payment fails or the shopper's choice is not complete. Unlock your checkout so the shopper can try again.                                                                                  |
 | `environment`      | no       | `'production'` (default) or `'sandbox'`. Must be the environment whose API keys created the session.                                                                                                                     |
 | `locale`           | no       | `'en'`, `'et'`, `'lt'`, `'lv'`, `'pl'`, `'ru'` or `'fi'`. Defaults to the store's language.                                                                                                                              |
 | `country`          | no       | The shopper's country as a two-letter code, for example the billing country. The bank list opens on it when it has banks for the currency, until the shopper picks a country or a bank. Defaults to the store's country. |
+| `onSuccess`        | yes      | Called with `{ returnUrl, orderToken, paymentStatus }` when a payment finishes on your page. Send the shopper to `returnUrl`.                                                                                            |
+| `onError`          | yes      | Called with an `Error` when a payment fails or the shopper's choice is not complete. Unlock your checkout so the shopper can try again.                                                                                  |
 | `onActionRequired` | no       | Called when the shopper has to do something inside the element, such as 3DS. When `payload.action` is `'scrollIntoView'`, scroll the element into view.                                                                  |
 
 `checkout.updateOptions({ locale, country })` changes the language or the country later, for example when the shopper changes their billing country.
@@ -97,6 +99,8 @@ await payment.mount('#montonio-payment'); // a CSS selector or an HTMLElement
 ```
 
 The element shows the whole payment step: every payment method the store offers. `mount()` resolves once the shopper can use the element, or once the element is unmounted, whichever comes first.
+
+To show each payment method in its own place on your page instead, see [one element per payment method](#alternative-one-element-per-payment-method).
 
 `checkout.destroy()` takes it off the page.
 
@@ -148,7 +152,7 @@ await bank.mount('#montonio-banks');
 
 The steps above apply, with three differences:
 
-- **Say which element pays.** With several elements mounted, pass the one the shopper pays with: `checkout.validateOrReject(bank)` and `checkout.submitPayment(bank)`. `element.isValid` tells whether an element's choice is complete.
+- **Say which element pays.** Pass the element the shopper pays with: `checkout.validateOrReject(bank)` and `checkout.submitPayment(bank)`. With several elements mounted, leaving it out is a `USAGE_ERROR`. `element.isValid` tells whether an element's choice is complete.
 - **`payment.method` of the Order** is the `paymentMethod` of that element: `cardPayments` or `paymentInitiation`.
 - **`element.unmount()`** takes one element off the page. `checkout.destroy()` takes all of them.
 
