@@ -43,7 +43,8 @@ jobs:
 
       - name: Publish to NPM
         run: |
-          npm publish --tag latest
+          # 2.x stays under `next` while stores move to the unified checkout: a plain install keeps getting 1.x
+          npm publish --tag next
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -113,7 +114,7 @@ jobs:
           echo "## Live Deployment Summary" >> $GITHUB_STEP_SUMMARY
           echo "- **Environment**: live" >> $GITHUB_STEP_SUMMARY
           echo "- **Version**: ${{ steps.version.outputs.version }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **NPM Tag**: latest" >> $GITHUB_STEP_SUMMARY
+          echo "- **NPM Tag**: next" >> $GITHUB_STEP_SUMMARY
           echo "- **Build Command**: npm run build:live" >> $GITHUB_STEP_SUMMARY
           echo "- **NPM Package**: [@montonio/montonio-js@${{ steps.version.outputs.version }}](https://www.npmjs.com/package/@montonio/montonio-js/v/${{ steps.version.outputs.version }})" >> $GITHUB_STEP_SUMMARY
           echo "- **UMD CDN URLs**:" >> $GITHUB_STEP_SUMMARY
