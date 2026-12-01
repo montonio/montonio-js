@@ -35,12 +35,9 @@ export interface ElementHost {
  * One piece of the checkout in an iframe on the merchant's page. Created with `checkout.element()`.
  */
 export class PaymentElement {
-    /** Whether the shopper's choice is complete: a filled card form, or a selected bank or wallet */
-    public isValid: boolean = false;
-    /** Whether the element is on the page and ready for the shopper */
-    public mounted: boolean = false;
-
     private readonly logger = new MontonioLogger('PaymentElement');
+    private valid = false;
+    private ready = false;
     private mounting = false;
     /** Goes up with every mount and unmount, so a mount() that unmount() overtook can tell */
     private run = 0;
@@ -52,6 +49,16 @@ export class PaymentElement {
         private readonly options: PaymentElementOptions,
         private readonly host: ElementHost,
     ) {}
+
+    /** Whether the shopper's choice is complete: a filled card form, or a selected bank or wallet */
+    public get isValid(): boolean {
+        return this.valid;
+    }
+
+    /** Whether the element is on the page and ready for the shopper */
+    public get mounted(): boolean {
+        return this.ready;
+    }
 
     /**
      * Put the element on the page. Resolves once the shopper can use it, or once the element is unmounted.
@@ -84,7 +91,7 @@ export class PaymentElement {
 
             this.setUpListeners(iframe);
             this.mounting = false;
-            this.mounted = true;
+            this.ready = true;
             this.logger.info(`Mounted the ${this.name} element`);
 
             // The options may have changed while the element was loading
@@ -110,8 +117,8 @@ export class PaymentElement {
         this.mounting = false;
         this.iframe?.unmount();
         this.iframe = null;
-        this.mounted = false;
-        this.isValid = false;
+        this.ready = false;
+        this.valid = false;
     }
 
     /** @internal */
@@ -190,7 +197,7 @@ export class PaymentElement {
         messages.subscribe(MessageTypeEnum.CHECKOUT_PAYMENT_COMPONENT_READY, () => this.update(this.host.options));
 
         messages.subscribe(MessageTypeEnum.CHECKOUT_PAYMENT_FORM_CHANGED, ({ payload }) => {
-            this.isValid = payload.isValid;
+            this.valid = payload.isValid;
         });
 
         messages.subscribe(MessageTypeEnum.CHECKOUT_PAYMENT_COMPLETED, (message) => {
@@ -235,7 +242,7 @@ export class PaymentElement {
                 return;
             }
             // The iframe still waits for the window to leave: only a fresh load lets the shopper pay again
-            this.isValid = false;
+            this.valid = false;
             iframe.reload();
             this.host.failed(error);
         });

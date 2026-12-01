@@ -21,6 +21,7 @@ export class MontonioCheckout {
     private readonly options: CheckoutOptions;
     private readonly environment: EnvironmentOptions;
     private readonly elements: PaymentElement[] = [];
+    private readonly completedPayments = new Set<string>();
 
     constructor(options: CheckoutOptions) {
         this.options = { ...options };
@@ -121,11 +122,23 @@ export class MontonioCheckout {
     }
 
     private async handlePaymentCompleted(paymentIntentUuid: string): Promise<void> {
-        try {
-            this.handlePaymentSuccess(await this.getPaymentResult(paymentIntentUuid));
-        } catch (error) {
-            this.handlePaymentError(error as Error);
+        // Every element of an already paid session reports the same payment
+        if (this.completedPayments.has(paymentIntentUuid)) {
+            return;
         }
+        this.completedPayments.add(paymentIntentUuid);
+
+        let result: PaymentResult;
+        try {
+            result = await this.getPaymentResult(paymentIntentUuid);
+        } catch (error) {
+            this.completedPayments.delete(paymentIntentUuid);
+            this.handlePaymentError(error as Error);
+
+            return;
+        }
+        // Outside the try: an error thrown by the merchant's onSuccess must not reach onError for a paid order
+        this.handlePaymentSuccess(result);
     }
 
     /**

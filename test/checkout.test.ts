@@ -296,6 +296,52 @@ describe('MontonioCheckout', () => {
         );
     });
 
+    it('tells the merchant once when two elements report the same payment', async () => {
+        const checkout = newCheckout();
+        const cardFrame = await mount(checkout.element('payment', { paymentMethod: 'cardPayments' }));
+        const bankFrame = await mount(checkout.element('payment', { paymentMethod: 'paymentInitiation' }));
+        answer(200, { merchantReturnUrl: 'https://shop.example/thanks', orderToken: 'token', paymentStatus: 'PAID' });
+
+        receive(cardFrame, 'montonio:checkout.paymentCompleted', { paymentIntentUuid: 'pi-1' });
+        receive(bankFrame, 'montonio:checkout.paymentCompleted', { paymentIntentUuid: 'pi-1' });
+        await vi.waitFor(() => expect(onSuccess).toHaveBeenCalled());
+        await new Promise((resolve) => setTimeout(resolve));
+
+        expect(onSuccess).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves onError alone when the merchant's onSuccess throws", async () => {
+        const checkout = newCheckout();
+        await mount(checkout.element('payment'));
+        answer(200, { merchantReturnUrl: 'https://shop.example/thanks', orderToken: 'token', paymentStatus: 'PAID' });
+        onSuccess.mockImplementation(() => {
+            throw new Error('merchant bug');
+        });
+
+        // Called directly: through a message the rejection has no one to catch it
+        const completed = (
+            checkout as unknown as { handlePaymentCompleted(uuid: string): Promise<void> }
+        ).handlePaymentCompleted('pi-1');
+
+        await expect(completed).rejects.toThrow('merchant bug');
+        expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('takes the same payment again after its result could not be fetched', async () => {
+        const frame = await mount(newCheckout().element('payment'));
+        vi.useFakeTimers();
+        fetchMock.mockRejectedValue(new Error('offline'));
+        receive(frame, 'montonio:checkout.paymentCompleted', { paymentIntentUuid: 'pi-1' });
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(onError).toHaveBeenCalledTimes(1);
+
+        answer(200, { merchantReturnUrl: 'https://shop.example/thanks', orderToken: 'token', paymentStatus: 'PAID' });
+        receive(frame, 'montonio:checkout.paymentCompleted', { paymentIntentUuid: 'pi-1' });
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(onSuccess).toHaveBeenCalledTimes(1);
+    });
+
     it('gives up on the result of a completed payment after ten failed tries', async () => {
         const frame = await mount(newCheckout().element('payment'));
         vi.useFakeTimers();

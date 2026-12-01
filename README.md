@@ -13,8 +13,10 @@ We support installation both as a JavaScript module (ESM) and as an embedded scr
 1. Install the package using npm or yarn:
 
 ```bash
-npm install @montonio/montonio-js
+npm install @montonio/montonio-js@next
 ```
+
+2.x is published under the `next` tag for now. A plain `npm install @montonio/montonio-js` installs 1.x.
 
 2. Import the library in your JavaScript code:
 
@@ -161,9 +163,17 @@ Every error has a `name` and a `message` that says what to change.
 
 `VALIDATION_ERROR` and `PAYMENT_FAILED` have `displayedInPaymentComponent: true`: the element already shows them to the shopper.
 
+`PAYMENT_FAILED` also covers a payment that could not start. `error.paymentFailedMessageData.errorCode` says why:
+
+| `errorCode`                    | When                                                            |
+| ------------------------------ | --------------------------------------------------------------- |
+| `ORDER_NOT_CREATED`            | No Order was created with the Session before `submitPayment()`. |
+| `ORDER_EXPIRED`                | The Order's time to pay has passed.                             |
+| `PAYMENT_METHOD_NOT_AVAILABLE` | The method the shopper chose can't be used for the Order.       |
+
 # Upgrading from 1.x
 
-1.x keeps working and stays at `https://js.montonio.com/1.x.x/montonio.umd.js`. Upgrade once the unified checkout is enabled for your store.
+1.x keeps working: it stays at `https://js.montonio.com/1.x.x/montonio.umd.js`, and a plain `npm install @montonio/montonio-js` keeps installing it. Upgrade once the unified checkout is enabled for your store.
 
 | 1.x                                             | 2.x                                                                                        |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------ |
