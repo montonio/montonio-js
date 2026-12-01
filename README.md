@@ -57,7 +57,8 @@ const checkout = new MontonioCheckout({
     onSuccess: (result) => (window.location.href = result.returnUrl),
     onError: (error) => unlockYourCheckout(error),
     onActionRequired: ({ action }) => {
-        // A 3DS challenge opened inside the element: bring it to the shopper
+        // A 3DS challenge opened inside the element: scroll the shopper to the element
+        // and make sure it can be interacted with
         if (action === 'scrollIntoView') {
             document.querySelector('#montonio-payment').scrollIntoView({ behavior: 'smooth' });
         }
@@ -126,7 +127,7 @@ The Order must carry the same `sessionUuid` as the checkout, and a `payment.meth
 ### 4. After the payment
 
 - **A payment that finishes on your page** (a card, Google Pay) calls `onSuccess`. Send the shopper to `result.returnUrl`.
-- **A payment that needs the shopper inside the element** (a 3DS challenge shown on your page) calls `onActionRequired` first, with the `action` to take. For `'scrollIntoView'`, scroll the element into view. Do nothing for an action you don't know: more may be added. Keep nothing over the element: an overlay that locks your checkout must leave it reachable. `onSuccess` or `onError` follows as usual.
+- **A payment that needs the shopper inside the element** (a 3DS challenge shown on your page) calls `onActionRequired` first, with the `action` to take. For `'scrollIntoView'`, scroll the element into view. Do nothing for an action you don't know: more may be added. If you put a loading overlay over the element, remove it so the shopper can continue. `onSuccess` or `onError` follows as usual.
 - **A payment that continues elsewhere** (a bank, MobilePay, Apple Pay, 3DS at the card's bank) takes the whole window there. The SDK shows nothing of its own while the browser leaves, so keep your button's loading state on until `onSuccess` or `onError`. `onSuccess` is not called: the shopper comes back to the `returnUrl` of your Order, as in the redirect checkout.
 
 Both ways the `returnUrl` carries the `order-token` query parameter. Validate it on your server before fulfilling the order.
@@ -152,7 +153,7 @@ await bank.mount('#montonio-banks');
 
 The steps above apply, with three differences:
 
-- **Say which element pays.** Pass the element the shopper pays with: `checkout.validateOrReject(bank)` and `checkout.submitPayment(bank)`. With several elements mounted, leaving it out is a `USAGE_ERROR`. `element.isValid` tells whether an element's choice is complete.
+- **Say which element pays.** Pass the element the shopper pays with: `checkout.validateOrReject(bank)` and `checkout.submitPayment(bank)`. With several elements mounted, leaving it out is a `USAGE_ERROR`. `element.isValid` tells whether an element's choice is complete. You can use it, but we recommend keeping your Pay button enabled and calling `validateOrReject()` whether it is `true` or not: the element then shows the shopper what is missing.
 - **`payment.method` of the Order** is the `paymentMethod` of that element: `cardPayments` or `paymentInitiation`.
 - **`element.unmount()`** takes one element off the page. `checkout.destroy()` takes all of them.
 
