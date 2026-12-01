@@ -85,7 +85,7 @@ Create one `MontonioCheckout` per page.
 
 `checkout.updateOptions({ locale, country })` changes the language or the country later, for example when the shopper changes their billing country.
 
-### 2. Mount an element
+### 2. Mount the payment element
 
 ```html
 <div id="montonio-payment"></div>
@@ -96,24 +96,9 @@ const payment = checkout.element('payment');
 await payment.mount('#montonio-payment'); // a CSS selector or an HTMLElement
 ```
 
-`mount()` resolves once the shopper can use the element, or once the element is unmounted, whichever comes first.
+The element shows the whole payment step: every payment method the store offers. `mount()` resolves once the shopper can use the element, or once the element is unmounted, whichever comes first.
 
-`paymentMethod` says what the element shows:
-
-| `paymentMethod`       | The element shows                                              |
-| --------------------- | -------------------------------------------------------------- |
-| `'all'` (default)     | The whole payment step: every payment method the store offers. |
-| `'cardPayments'`      | The card form, Apple Pay, Google Pay and MobilePay.            |
-| `'paymentInitiation'` | Banks.                                                         |
-
-The default applies when `paymentMethod` is left out and when `element('payment')` gets no options at all.
-
-```javascript
-const card = checkout.element('payment', { paymentMethod: 'cardPayments' });
-const bank = checkout.element('payment', { paymentMethod: 'paymentInitiation' });
-```
-
-`payment.unmount()` takes one element off the page, `checkout.destroy()` all of them.
+`checkout.destroy()` takes it off the page.
 
 ### 3. Validate, create the order, submit
 
@@ -132,17 +117,7 @@ await createOrderOnYourServer(); // see https://docs.montonio.com/api/stargate/g
 checkout.submitPayment();
 ```
 
-The Order must carry the same `sessionUuid` as the checkout, and a `payment.method`:
-
-| The element's `paymentMethod` | `payment.method` of the Order                                             |
-| ----------------------------- | ------------------------------------------------------------------------- |
-| `'cardPayments'`              | `cardPayments`                                                            |
-| `'paymentInitiation'`         | `paymentInitiation`                                                       |
-| `'all'`                       | Any method your store offers, for example `paymentInitiation`. See below. |
-
-With `'all'` you don't know what the shopper picked, and you don't need to: the method on the Order is only a starting value. The shopper's choice in the element decides what is paid, and the paid Order carries the method that was used.
-
-With several payment elements mounted, pass the one the shopper pays with: `checkout.validateOrReject(bank)` and `checkout.submitPayment(bank)`. `element.isValid` tells whether an element's choice is complete.
+The Order must carry the same `sessionUuid` as the checkout, and a `payment.method`. You don't know what the shopper picked, and you don't need to: send any method your store offers, for example `paymentInitiation`. It is only a starting value. The shopper's choice in the element decides what is paid, and the paid Order carries the method that was used.
 
 ### 4. After the payment
 
@@ -151,6 +126,31 @@ With several payment elements mounted, pass the one the shopper pays with: `chec
 - **A payment that continues elsewhere** (a bank, MobilePay, Apple Pay, 3DS at the card's bank) takes the whole window there. The SDK shows nothing of its own while the browser leaves, so keep your button's loading state on until `onSuccess` or `onError`. `onSuccess` is not called: the shopper comes back to the `returnUrl` of your Order, as in the redirect checkout.
 
 Both ways the `returnUrl` carries the `order-token` query parameter. Validate it on your server before fulfilling the order.
+
+### Alternative: one element per payment method
+
+If your checkout lists the payment methods itself, for example as options next to other payment providers, mount one element per method instead of the whole payment step. `paymentMethod` says what an element shows:
+
+| `paymentMethod`       | The element shows                                   |
+| --------------------- | --------------------------------------------------- |
+| `'all'` (default)     | The whole payment step, as above.                   |
+| `'cardPayments'`      | The card form, Apple Pay, Google Pay and MobilePay. |
+| `'paymentInitiation'` | Banks.                                              |
+
+The default applies when `paymentMethod` is left out and when `element('payment')` gets no options at all.
+
+```javascript
+const card = checkout.element('payment', { paymentMethod: 'cardPayments' });
+const bank = checkout.element('payment', { paymentMethod: 'paymentInitiation' });
+await card.mount('#montonio-card');
+await bank.mount('#montonio-banks');
+```
+
+The steps above apply, with three differences:
+
+- **Say which element pays.** With several elements mounted, pass the one the shopper pays with: `checkout.validateOrReject(bank)` and `checkout.submitPayment(bank)`. `element.isValid` tells whether an element's choice is complete.
+- **`payment.method` of the Order** is the `paymentMethod` of that element: `cardPayments` or `paymentInitiation`.
+- **`element.unmount()`** takes one element off the page. `checkout.destroy()` takes all of them.
 
 ### Errors
 
