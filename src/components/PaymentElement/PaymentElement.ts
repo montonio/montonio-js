@@ -155,9 +155,10 @@ export class PaymentElement {
     private async fetchGatewayUrl({ locale, country }: UpdatableCheckoutOptions): Promise<GatewayUrlResponse> {
         const { sessionUuid } = this.host.options;
         const baseUrl = ConfigService.instance.getConfig('stargateUrl', this.host.environment);
+        const { paymentMethod = 'all' } = this.options;
         const query = new URLSearchParams({ element: this.name });
-        if (this.options.paymentMethod) {
-            query.set('paymentMethod', this.options.paymentMethod);
+        if (paymentMethod !== 'all') {
+            query.set('paymentMethod', paymentMethod);
         }
         if (locale) {
             query.set('preferredLocale', locale);

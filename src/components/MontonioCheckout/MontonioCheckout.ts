@@ -36,7 +36,7 @@ export class MontonioCheckout {
     /**
      * Create an element of the checkout. Put it on the page with its `mount()`.
      * @param name - 'payment' is the only element for now
-     * @param options - `paymentMethod` narrows the payment element to one method
+     * @param options - `paymentMethod` says what the payment element shows: 'all' by default
      */
     public element(name: ElementName, options: PaymentElementOptions = {}): PaymentElement {
         const element = new PaymentElement(name, options, {

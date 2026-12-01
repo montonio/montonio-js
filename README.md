@@ -88,11 +88,21 @@ const payment = checkout.element('payment');
 await payment.mount('#montonio-payment'); // a CSS selector or an HTMLElement
 ```
 
-`mount()` resolves once the shopper can use the element, or once the element is unmounted, whichever comes first. `'payment'` is the whole payment step: every payment method the store offers. To show one method only, name it:
+`mount()` resolves once the shopper can use the element, or once the element is unmounted, whichever comes first.
+
+`paymentMethod` says what the element shows:
+
+| `paymentMethod`       | The element shows                                              |
+| --------------------- | -------------------------------------------------------------- |
+| `'all'` (default)     | The whole payment step: every payment method the store offers. |
+| `'cardPayments'`      | The card form, Apple Pay, Google Pay and MobilePay.            |
+| `'paymentInitiation'` | Banks.                                                         |
+
+The default applies when `paymentMethod` is left out and when `element('payment')` gets no options at all.
 
 ```javascript
-const card = checkout.element('payment', { paymentMethod: 'cardPayments' }); // the card form and wallets
-const bank = checkout.element('payment', { paymentMethod: 'paymentInitiation' }); // banks
+const card = checkout.element('payment', { paymentMethod: 'cardPayments' });
+const bank = checkout.element('payment', { paymentMethod: 'paymentInitiation' });
 ```
 
 `payment.unmount()` takes one element off the page, `checkout.destroy()` all of them.
@@ -114,7 +124,17 @@ await createOrderOnYourServer(); // see https://docs.montonio.com/api/stargate/g
 checkout.submitPayment();
 ```
 
-The Order must carry the same `sessionUuid` as the checkout. With several payment elements mounted, pass the one the shopper pays with: `checkout.validateOrReject(bank)` and `checkout.submitPayment(bank)`. `element.isValid` tells whether an element's choice is complete.
+The Order must carry the same `sessionUuid` as the checkout, and a `payment.method`:
+
+| The element's `paymentMethod` | `payment.method` of the Order                                             |
+| ----------------------------- | ------------------------------------------------------------------------- |
+| `'cardPayments'`              | `cardPayments`                                                            |
+| `'paymentInitiation'`         | `paymentInitiation`                                                       |
+| `'all'`                       | Any method your store offers, for example `paymentInitiation`. See below. |
+
+With `'all'` you don't know what the shopper picked, and you don't need to: the method on the Order is only a starting value. The shopper's choice in the element decides what is paid, and the paid Order carries the method that was used.
+
+With several payment elements mounted, pass the one the shopper pays with: `checkout.validateOrReject(bank)` and `checkout.submitPayment(bank)`. `element.isValid` tells whether an element's choice is complete.
 
 ### 4. After the payment
 

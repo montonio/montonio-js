@@ -123,6 +123,15 @@ describe('MontonioCheckout', () => {
         );
     });
 
+    it.each([undefined, {}, { paymentMethod: 'all' as const }])(
+        'asks for the whole payment step when no method is named (%j)',
+        async (options) => {
+            await mount(newCheckout().element('payment', options));
+
+            expect(new URL(fetchMock.mock.calls[0][0], 'https://stargate.example').search).toBe('?element=payment');
+        },
+    );
+
     it('hears only the origin it loaded the element from, and writes only to it', async () => {
         const checkout = newCheckout();
         const element = checkout.element('payment');

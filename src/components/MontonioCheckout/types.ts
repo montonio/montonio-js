@@ -48,12 +48,12 @@ export type UpdatableCheckoutOptions = Pick<Partial<CheckoutOptions>, 'locale' |
 
 export type ElementName = 'payment';
 
-export type ElementPaymentMethod = 'cardPayments' | 'paymentInitiation';
+export type ElementPaymentMethod = 'all' | 'cardPayments' | 'paymentInitiation';
 
 export interface PaymentElementOptions {
     /**
-     * Show one payment method only: 'cardPayments' (the card form and wallets) or 'paymentInitiation' (banks).
-     * Leave it out for the whole payment step
+     * What the element shows: 'all' (the whole payment step, the default), 'cardPayments' (the card form and
+     * wallets) or 'paymentInitiation' (banks)
      */
     paymentMethod?: ElementPaymentMethod;
 }
