@@ -54,8 +54,12 @@ const checkout = new MontonioCheckout({
     environment: 'sandbox', // defaults to 'production'
     onSuccess: (result) => (window.location.href = result.returnUrl),
     onError: (error) => unlockYourCheckout(error),
-    // A 3DS challenge opened inside the element: bring it to the shopper
-    onActionRequired: () => document.querySelector('#montonio-payment').scrollIntoView({ behavior: 'smooth' }),
+    onActionRequired: ({ action }) => {
+        // A 3DS challenge opened inside the element: bring it to the shopper
+        if (action === 'scrollIntoView') {
+            document.querySelector('#montonio-payment').scrollIntoView({ behavior: 'smooth' });
+        }
+    },
 });
 await checkout.element('payment').mount('#montonio-payment');
 
@@ -143,7 +147,7 @@ With several payment elements mounted, pass the one the shopper pays with: `chec
 ### 4. After the payment
 
 - **A payment that finishes on your page** (a card, Google Pay) calls `onSuccess`. Send the shopper to `result.returnUrl`.
-- **A payment that needs the shopper inside the element** (a 3DS challenge shown on your page) calls `onActionRequired` first. Scroll the element into view, and keep nothing over it: an overlay that locks your checkout must leave the element reachable. `onSuccess` or `onError` follows as usual.
+- **A payment that needs the shopper inside the element** (a 3DS challenge shown on your page) calls `onActionRequired` first, with the `action` to take. For `'scrollIntoView'`, scroll the element into view. Do nothing for an action you don't know: more may be added. Keep nothing over the element: an overlay that locks your checkout must leave it reachable. `onSuccess` or `onError` follows as usual.
 - **A payment that continues elsewhere** (a bank, MobilePay, Apple Pay, 3DS at the card's bank) takes the whole window there. The SDK shows nothing of its own while the browser leaves, so keep your button's loading state on until `onSuccess` or `onError`. `onSuccess` is not called: the shopper comes back to the `returnUrl` of your Order, as in the redirect checkout.
 
 Both ways the `returnUrl` carries the `order-token` query parameter. Validate it on your server before fulfilling the order.
