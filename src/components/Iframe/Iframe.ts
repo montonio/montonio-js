@@ -6,6 +6,9 @@ import { MessagingService } from '../../services';
  * Iframe component for rendering and communicating with iframes
  */
 export class Iframe {
+    /** The only origin this iframe's messages are accepted from and sent to */
+    public readonly origin: string;
+    public readonly messages = new MessagingService(this);
     private readonly element: HTMLIFrameElement;
     private readonly options: IframeOptions;
     private readonly defaultStyles: Partial<CSSStyleDeclaration> = {
@@ -15,13 +18,12 @@ export class Iframe {
         height: '100%',
     };
     private readonly resizeOnHeightChange: boolean;
-    private messagingService: MessagingService;
 
     constructor(options: IframeOptions) {
         this.options = options;
+        this.origin = new URL(options.src).origin;
         this.resizeOnHeightChange = options.resizeOnHeightChange ?? true;
         this.element = document.createElement('iframe');
-        this.messagingService = new MessagingService();
         this.setupIframe();
     }
 
@@ -34,14 +36,16 @@ export class Iframe {
     }
 
     public unmount(): void {
-        // Tear down the internal MessagingService (used for the height-change
-        // subscription) so its window 'message' listener is removed, not just
-        // its subscriptions cleared.
-        this.messagingService.destroy();
+        this.messages.destroy();
 
         if (this.element.parentNode) {
             this.element.parentNode.removeChild(this.element);
         }
+    }
+
+    /** Loads the iframe's page again, from the start */
+    public reload(): void {
+        this.element.src = this.options.src;
     }
 
     /**
@@ -58,13 +62,9 @@ export class Iframe {
      * Listen to height change messages from the child window and change the height of the iframe element
      */
     private startResizing(element: HTMLIFrameElement) {
-        this.messagingService.subscribe(
-            MessageTypeEnum.CHECKOUT_HEIGHT_CHANGED,
-            (message) => {
-                element.style.height = message.payload.height + 'px';
-            },
-            this,
-        );
+        this.messages.subscribe(MessageTypeEnum.CHECKOUT_HEIGHT_CHANGED, (message) => {
+            element.style.height = message.payload.height + 'px';
+        });
     }
 
     private setupIframe(): void {

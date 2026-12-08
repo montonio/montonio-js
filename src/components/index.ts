@@ -1,6 +1,5 @@
 import { MontonioCheckout } from './MontonioCheckout/MontonioCheckout';
-import { PaymentAuth } from './PaymentAuth/PaymentAuth';
+import { PaymentElement } from './PaymentElement/PaymentElement';
 import { Iframe } from './Iframe/Iframe';
-import { BaseComponent } from './BaseComponent';
 
-export { MontonioCheckout, PaymentAuth, Iframe, BaseComponent };
+export { MontonioCheckout, PaymentElement, Iframe };
