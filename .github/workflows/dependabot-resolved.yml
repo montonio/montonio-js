@@ -9,6 +9,7 @@ permissions:
   contents: read
   security-events: read
   checks: read
+  vulnerability-alerts: read
 
 jobs:
   security-check:
@@ -62,7 +63,7 @@ jobs:
           # Save detailed alert info for the summary
           echo "$ALERTS" > alerts.json
         env:
-          GITHUB_TOKEN: ${{ secrets.GH_DEPENDABOT_PAT }}
+          GITHUB_TOKEN: ${{ github.token }}
 
       - name: Create job summary
         if: steps.security-check.outputs.alerts-found == 'true'
