@@ -47,14 +47,14 @@ jobs:
       - name: Configure AWS credentials for management
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.AWS_OIDC_MANAGEMENT_ROLE_ARN }}
+          role-to-assume: arn:aws:iam::684012201052:role/github-montonio-js-entry
           role-session-name: githubactions
           aws-region: eu-central-1
 
       - name: Configure AWS credentials for live
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ secrets.AWS_OIDC_LIVE_ROLE_ARN }}
+          role-to-assume: arn:aws:iam::219121441118:role/github-montonio-js
           role-session-name: githubactions
           aws-region: eu-central-1
           role-chaining: true
