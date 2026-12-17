@@ -1,37 +1,31 @@
 import {
     ActionRequiredPayload,
     CheckoutOptions,
-    GatewayUrlResponse,
+    ElementName,
+    PaymentElementOptions,
     PaymentResult,
     ReturnUrlResponse,
     UpdatableCheckoutOptions,
 } from './types';
-import { Iframe } from '../Iframe/Iframe';
-import { PaymentAuth } from '../PaymentAuth/PaymentAuth';
-import { BaseComponent } from '../BaseComponent';
-import { getElement, validateCheckoutOptions, validateUpdatableCheckoutOptions } from '../../utils';
+import { PaymentElement } from '../PaymentElement/PaymentElement';
+import { validateCheckoutOptions, validateUpdatableCheckoutOptions } from '../../utils';
 import { Environment, EnvironmentOptions } from '../../services/Config/types';
-import { MessageTypeEnum } from '../../services/Messaging';
-import {
-    FailedToFetchReturnUrlError,
-    MontonioCheckoutNotInitializedError,
-    PaymentFailedError,
-    ValidationError,
-} from '../../common';
-import { LoggingService, MontonioLogger } from '../../services';
+import { FailedToFetchReturnUrlError, MontonioCheckoutNotInitializedError, MontonioUsageError } from '../../common';
+import { ConfigService, HTTPService, LoggingService, MontonioLogger } from '../../services';
 
-export class MontonioCheckout extends BaseComponent {
-    public isValid: boolean = false;
-
+/**
+ * The checkout of one session. Create it once per page, then mount its elements.
+ */
+export class MontonioCheckout {
     private readonly logger = new MontonioLogger('MontonioCheckout');
-    private options: CheckoutOptions;
+    private readonly options: CheckoutOptions;
     private readonly environment: EnvironmentOptions;
-    private paymentAuth: PaymentAuth | null = null;
+    private readonly elements: PaymentElement[] = [];
+    private readonly completedPayments = new Set<string>();
 
     constructor(options: CheckoutOptions) {
-        super();
-        this.options = options;
-        this.environment = options.environment || Environment.PRODUCTION;
+        this.options = { ...options };
+        this.environment = options?.environment || Environment.PRODUCTION;
 
         LoggingService.instance.initialize(this.environment, this.options.sessionUuid);
 
@@ -41,251 +35,110 @@ export class MontonioCheckout extends BaseComponent {
     }
 
     /**
-     * Mount the checkout to the DOM
-     * @param mountTo - The element to mount the checkout to. Can be a CSS selector or an HTMLElement.
+     * Create an element of the checkout. Put it on the page with its `mount()`.
+     * @param name - 'payment' is the only element for now
+     * @param options - `paymentMethod` says what the payment element shows: 'all' by default
      */
-    public async initialize(mountTo: string | HTMLElement): Promise<boolean> {
-        try {
-            this.logger.info(`Mounting checkout to [${mountTo}]`);
-            this.mountElement = getElement(mountTo);
+    public element(name: ElementName, options: PaymentElementOptions = {}): PaymentElement {
+        const element = new PaymentElement(name, options, {
+            options: this.options,
+            environment: this.environment,
+            paymentCompleted: (paymentIntentUuid) => this.handlePaymentCompleted(paymentIntentUuid),
+            failed: (error) => this.handlePaymentError(error),
+            actionRequired: (payload) => this.handleActionRequired(payload),
+        });
+        this.elements.push(element);
 
-            const sessionData = await this.fetchSession();
-            this.iframe = new Iframe({
-                src: sessionData.url,
-                mountElement: this.mountElement,
-            });
-            this.iframe.mount();
-
-            await this.messagingService.waitForMessage(MessageTypeEnum.CHECKOUT_PAYMENT_COMPONENT_READY, this.iframe);
-
-            this.setUpListeners();
-
-            this.loaded = true;
-
-            this.logger.info(`Successfully mounted checkout to [${mountTo}]`);
-            return true;
-        } catch (error) {
-            this.logger.error(`Error mounting checkout to [${mountTo}]`, error);
-            this.destroy();
-            throw error;
-        }
+        return element;
     }
 
     /**
-     * Update the options of the MontonioCheckout instance
-     * @param options - Updatable options
+     * Change the language or the shopper's country. Mounted elements follow at once,
+     * elements mounted later start with the new values.
      */
     public updateOptions(options: UpdatableCheckoutOptions): void {
         this.logger.info('Updating checkout options', { options });
-        if (!this.loaded) {
-            throw new MontonioCheckoutNotInitializedError();
-        }
-
-        // Validate options before updating
         validateUpdatableCheckoutOptions(options);
 
-        if (options.locale !== undefined) {
-            this.options.locale = options.locale;
-
-            this.messagingService.postMessage(this.iframe, {
-                name: MessageTypeEnum.CHECKOUT_CHANGE_LOCALE,
-                payload: { locale: options.locale },
-            });
+        const changed: UpdatableCheckoutOptions = {};
+        if (options.locale && options.locale !== this.options.locale) {
+            changed.locale = this.options.locale = options.locale;
         }
+        if (options.country && options.country !== this.options.country) {
+            changed.country = this.options.country = options.country;
+        }
+
+        this.elements.forEach((element) => element.update(changed));
     }
 
     /**
-     * Check the validity of the payment form. Throws an error if the payment form is invalid.
+     * Check that the shopper's choice is complete. Throws a ValidationError, and shows the shopper
+     * what is missing, when it is not.
+     * @param element - The element the shopper pays with. Needed only when several are mounted.
      */
-    public validateOrReject(): void {
-        if (this.isValid) {
-            return;
-        }
-
-        // Trigger validation in the iframe to show errors to the user
-        this.messagingService.postMessage(this.iframe, {
-            name: MessageTypeEnum.CHECKOUT_VALIDATE_FIELDS,
-        });
-
-        throw new ValidationError();
+    public validateOrReject(element?: PaymentElement): void {
+        this.payingElement(element).validateOrReject();
     }
 
     /**
      * Submit the payment. Call this after creating the Order with the Montonio backend API.
-     * The result will be provided via the onSuccess callback, and errors via the onError callback.
+     * A payment that finishes on this page calls onSuccess; one that needs a bank, a wallet's app
+     * or the card's bank takes the whole window there, and the shopper returns to the order's returnUrl.
+     * Errors go to onError.
+     * @param element - The element the shopper pays with. Needed only when several are mounted.
      */
-    public submitPayment(): void {
-        if (!this.loaded) {
+    public submitPayment(element?: PaymentElement): void {
+        this.payingElement(element).submit();
+    }
+
+    /**
+     * Take every element off the page
+     */
+    public destroy(): void {
+        this.elements.forEach((element) => element.unmount());
+    }
+
+    private payingElement(element?: PaymentElement): PaymentElement {
+        const mounted = this.elements.filter((candidate) => candidate.mounted);
+        if (element) {
+            if (!mounted.includes(element)) {
+                throw new MontonioCheckoutNotInitializedError(
+                    'This element is not mounted. Await its mount() before validating or submitting it.',
+                );
+            }
+
+            return element;
+        }
+        if (mounted.length === 0) {
             throw new MontonioCheckoutNotInitializedError();
         }
+        if (mounted.length > 1) {
+            throw new MontonioUsageError(
+                'Several payment elements are mounted. Pass the one the shopper pays with: validateOrReject(element) and submitPayment(element).',
+            );
+        }
 
-        // Submit the payment - callbacks will be invoked when payment completes/fails
-        this.messagingService.postMessage(this.iframe, {
-            name: MessageTypeEnum.CHECKOUT_SUBMIT_PAYMENT,
-        });
+        return mounted[0];
     }
 
-    /**
-     * Fetch the session data from the Stargate to get the gateway URL for the inner iframe
-     */
-    private async fetchSession(): Promise<GatewayUrlResponse> {
-        const baseUrl = this.configService.getConfig('stargateUrl', this.environment);
+    private async handlePaymentCompleted(paymentIntentUuid: string): Promise<void> {
+        // Every element of an already paid session reports the same payment
+        if (this.completedPayments.has(paymentIntentUuid)) {
+            return;
+        }
+        this.completedPayments.add(paymentIntentUuid);
 
-        const url = `${baseUrl}/api/sessions/${this.options.sessionUuid}/gateway-url${
-            this.options.locale ? `?preferredLocale=${this.options.locale}` : ''
-        }`;
+        let result: PaymentResult;
+        try {
+            result = await this.getPaymentResult(paymentIntentUuid);
+        } catch (error) {
+            this.completedPayments.delete(paymentIntentUuid);
+            this.handlePaymentError(error as Error);
 
-        this.logger.info(`Fetching iframe URL from [${url}]`);
-        return await this.httpService.get<GatewayUrlResponse>(url);
-    }
-
-    /**
-     * Set up global listeners for payment completion, failure, payment auth, and validation.
-     */
-    private setUpListeners(): void {
-        this.logger.info('setUpListeners: Setting up listeners');
-        this.setUpFormChangeListener();
-        this.setUpPaymentCompletedListener();
-        this.setUpPaymentFailedListener();
-        this.setUpValidationListener();
-        this.setUpActionRequiredListener();
-        this.setUpPaymentAuthListener();
-        this.setUpRedirectListener();
-    }
-
-    private setUpRedirectListener(): void {
-        this.messagingService.subscribe(
-            MessageTypeEnum.CHECKOUT_REDIRECT,
-            (message) => {
-                window.location.href = message.payload.redirectUrl;
-            },
-            this.iframe,
-        );
-    }
-
-    /**
-     * Listen for action required (e.g. 3DS started)
-     */
-    private setUpActionRequiredListener(): void {
-        this.messagingService.subscribe(
-            MessageTypeEnum.CHECKOUT_ACTION_REQUIRED,
-            (message) => {
-                this.handleActionRequired(message.payload);
-            },
-            this.iframe,
-        );
-    }
-
-    /**
-     * Listen for payment form changes and update the isValid property
-     */
-    private setUpFormChangeListener(): void {
-        this.messagingService.subscribe(
-            MessageTypeEnum.CHECKOUT_PAYMENT_FORM_CHANGED,
-            (message) => {
-                this.isValid = message.payload.isValid;
-            },
-            this.iframe,
-        );
-    }
-
-    /**
-     * Listen for payment completion messages and handle the payment success
-     */
-    private setUpPaymentCompletedListener(): void {
-        this.messagingService.subscribe(
-            MessageTypeEnum.CHECKOUT_PAYMENT_COMPLETED,
-            async (completedMessage) => {
-                this.logger.info('Checkout payment completed', { event: completedMessage });
-
-                this.cleanupPaymentAuth();
-
-                try {
-                    const result = await this.getPaymentResult(completedMessage.payload.paymentIntentUuid);
-                    this.handlePaymentSuccess(result);
-                } catch (e) {
-                    this.handlePaymentError(e as Error);
-                }
-            },
-            this.iframe,
-        );
-    }
-
-    /**
-     * Listen for payment failure messages and handle the error
-     */
-    private setUpPaymentFailedListener(): void {
-        this.messagingService.subscribe(
-            MessageTypeEnum.CHECKOUT_PAYMENT_FAILED,
-            (failedMessage) => {
-                this.logger.warn('Checkout payment failed', failedMessage);
-
-                this.cleanupPaymentAuth();
-
-                // Send error message to the main iframe to be displayed above the payment form
-                this.messagingService.postMessage(this.iframe, {
-                    name: MessageTypeEnum.CHECKOUT_SEND_PAYMENT_FAILED_DATA,
-                    payload: failedMessage.payload,
-                });
-
-                // Reject the promise and call error callback
-                this.handlePaymentError(new PaymentFailedError(failedMessage.payload));
-            },
-            this.iframe,
-        );
-    }
-
-    /**
-     * Listen for validation result messages from the iframe
-     */
-    private setUpValidationListener(): void {
-        this.messagingService.subscribe(
-            MessageTypeEnum.CHECKOUT_VALIDATE_FIELDS_RESULT,
-            (res) => {
-                this.logger.info('Checkout validate fields result', { event: res });
-                if (!res.payload.isValid) {
-                    this.handlePaymentError(new ValidationError());
-                }
-            },
-            this.iframe,
-        );
-    }
-
-    /**
-     * Listen for payment auth (3DS) requests and initialize the PaymentAuth component
-     */
-    private setUpPaymentAuthListener(): void {
-        this.messagingService.subscribe(
-            MessageTypeEnum.CHECKOUT_START_PAYMENT_AUTH,
-            async (message) => {
-                try {
-                    this.logger.info('Payment auth started', { event: message });
-
-                    this.paymentAuth = new PaymentAuth({
-                        paymentAuthData: message.payload.paymentAuthData,
-                    });
-
-                    await this.paymentAuth.initialize();
-
-                    // Add the PaymentAuth iframe to existing subscriptions
-                    // to get completion/failure messages also from PaymentAuth iframe
-                    const paymentAuthIframe = this.paymentAuth.iframe;
-                    this.messagingService.addIframeToSubscription(
-                        MessageTypeEnum.CHECKOUT_PAYMENT_COMPLETED,
-                        paymentAuthIframe,
-                    );
-                    this.messagingService.addIframeToSubscription(
-                        MessageTypeEnum.CHECKOUT_PAYMENT_FAILED,
-                        paymentAuthIframe,
-                    );
-                } catch (error) {
-                    // This error shouldn't happen in normal payment failures, only if the payment auth iframe initialization fails
-                    // Still, we need to throw an error to the SDK user
-                    this.handlePaymentError(error as Error);
-                }
-            },
-            this.iframe,
-        );
+            return;
+        }
+        // Outside the try: an error thrown by the merchant's onSuccess must not reach onError for a paid order
+        this.handlePaymentSuccess(result);
     }
 
     /**
@@ -293,7 +146,7 @@ export class MontonioCheckout extends BaseComponent {
      * exhaust all the attempts
      */
     private async getPaymentResult(paymentIntentUuid: string): Promise<PaymentResult> {
-        const baseUrl = this.configService.getConfig('stargateUrl', this.environment);
+        const baseUrl = ConfigService.instance.getConfig('stargateUrl', this.environment);
         const url = `${baseUrl}/api/payment-intents/${paymentIntentUuid}/return-url`;
         const MAX_ATTEMPTS = 10;
         const DELAY_BETWEEN_ATTEMPTS_IN_MS = 1000;
@@ -301,9 +154,9 @@ export class MontonioCheckout extends BaseComponent {
 
         while (attempts < MAX_ATTEMPTS) {
             try {
-                this.logger.info(`Fetching return URL from [${url}]`);
-                const result = await this.httpService.get<ReturnUrlResponse>(url);
                 attempts++;
+                this.logger.info(`Fetching return URL from [${url}]`);
+                const result = await HTTPService.instance.get<ReturnUrlResponse>(url);
                 if (result?.merchantReturnUrl) {
                     return {
                         returnUrl: result.merchantReturnUrl,
@@ -315,7 +168,6 @@ export class MontonioCheckout extends BaseComponent {
                 this.logger.error(`Error fetching return URL from [${url}]`, error);
             }
 
-            // Wait for 1 second before the next attempt
             if (attempts < MAX_ATTEMPTS) {
                 await new Promise((resolve) => setTimeout(resolve, DELAY_BETWEEN_ATTEMPTS_IN_MS));
             }
@@ -324,45 +176,16 @@ export class MontonioCheckout extends BaseComponent {
         throw new FailedToFetchReturnUrlError({ attempts });
     }
 
-    /**
-     * Destroy the PaymentAuth component and remove it from success/failure subscriptions
-     */
-    private cleanupPaymentAuth(): void {
-        if (this.paymentAuth) {
-            // Remove the PaymentAuth iframe from the payment completion/failure subscriptions
-            this.messagingService.removeIframeFromSubscription(
-                MessageTypeEnum.CHECKOUT_PAYMENT_COMPLETED,
-                this.paymentAuth.iframe,
-            );
-            this.messagingService.removeIframeFromSubscription(
-                MessageTypeEnum.CHECKOUT_PAYMENT_FAILED,
-                this.paymentAuth.iframe,
-            );
-
-            this.paymentAuth.destroy();
-            this.paymentAuth = null;
-        }
-    }
-
-    /**
-     * Handle payment success - calls the onSuccess callback
-     */
     private handlePaymentSuccess(result: PaymentResult): void {
         this.options.onSuccess(result);
         this.logger.info('Triggered onSuccess callback', { params: result });
     }
 
-    /**
-     * Handle payment error - calls the onError callback
-     */
     private handlePaymentError(error: Error): void {
         this.options.onError(error);
         this.logger.info('Triggered onError callback', { error });
     }
 
-    /**
-     * Handle action required - calls the optional onActionRequired callback
-     */
     private handleActionRequired(payload: ActionRequiredPayload): void {
         if (this.options.onActionRequired) {
             this.options.onActionRequired(payload);

@@ -6,11 +6,15 @@ export enum ErrorEnum {
     CHECKOUT_OPTIONS_VALIDATION_ERROR = 'CHECKOUT_OPTIONS_VALIDATION_ERROR',
     PAYMENT_FAILED = 'PAYMENT_FAILED',
     FAILED_TO_FETCH_RETURN_URL = 'FAILED_TO_FETCH_RETURN_URL',
+    USAGE_ERROR = 'USAGE_ERROR',
+    API_ERROR = 'API_ERROR',
+    ELEMENT_LOAD_TIMEOUT = 'ELEMENT_LOAD_TIMEOUT',
+    REDIRECT_FAILED = 'REDIRECT_FAILED',
 }
 
 export class MontonioCheckoutNotInitializedError extends Error {
     constructor(
-        message: string = 'MontonioCheckout not initialized. Please call the .initialize() method of the MontonioCheckout class first.',
+        message: string = "No payment element is mounted. Create one with checkout.element('payment') and await its mount() first.",
     ) {
         super(message);
         this.name = ErrorEnum.MONTONIO_CHECKOUT_NOT_INITIALIZED;
@@ -54,5 +58,48 @@ export class CheckoutOptionsValidationError extends Error {
         const errorList = errors.map((error, index) => `  ${index + 1}. ${error}`).join('\n');
         super(`Invalid CheckoutOptions provided:\n${errorList}\n\nPlease fix these validation errors and try again.`);
         this.name = ErrorEnum.CHECKOUT_OPTIONS_VALIDATION_ERROR;
+    }
+}
+
+/** The SDK was called in a way that cannot work. The message says what to change. */
+export class MontonioUsageError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = ErrorEnum.USAGE_ERROR;
+    }
+}
+
+const API_ERROR_FIXES: Record<string, string> = {
+    ELEMENT_NOT_AVAILABLE:
+        "montonio-js 2.x needs Montonio's unified checkout, which this store does not have yet. Ask Montonio to enable it; until then montonio-js 1.x embeds card payments.",
+};
+
+/** Montonio's API refused a request. `detail` is the API's own reason; the message adds the fix when we know it. */
+export class MontonioApiError extends Error {
+    status: number;
+    detail: string;
+
+    constructor(status: number, detail: string, fix: string | undefined = API_ERROR_FIXES[detail]) {
+        super(`Montonio API answered ${status}: ${detail}.${fix ? ` ${fix}` : ''}`);
+        this.name = ErrorEnum.API_ERROR;
+        this.status = status;
+        this.detail = detail;
+    }
+}
+
+export class ElementLoadTimeoutError extends Error {
+    constructor(origin: string) {
+        super(
+            `The payment element did not load within 30 seconds. If your page sets a Content-Security-Policy, allow ${origin} in frame-src; otherwise check the browser's network tab for the blocked or failed request.`,
+        );
+        this.name = ErrorEnum.ELEMENT_LOAD_TIMEOUT;
+    }
+}
+
+/** The shopper was sent to another page to pay and is still, or again, on this one. Let them try again. */
+export class RedirectFailedError extends Error {
+    constructor(reason: string) {
+        super(`The shopper did not leave for the payment page: ${reason}. Unlock your checkout so they can try again.`);
+        this.name = ErrorEnum.REDIRECT_FAILED;
     }
 }

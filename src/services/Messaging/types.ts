@@ -1,26 +1,13 @@
 import { ActionRequiredActionEnum, LocaleEnum } from '../../components/MontonioCheckout/types';
-import type { Iframe } from '../../components';
-
-export interface MessageSubscription {
-    handler: (message: Messages) => void;
-    sources: Iframe[];
-}
-
-export interface MessageOptions {
-    targetOrigin?: string;
-}
 
 export enum MessageTypeEnum {
     CHECKOUT_PAYMENT_COMPONENT_READY = 'montonio:checkout.paymentComponentReady',
     CHECKOUT_CHANGE_LOCALE = 'montonio:checkout.changeLocale',
+    CHECKOUT_CHANGE_COUNTRY = 'montonio:checkout.changeCountry',
     CHECKOUT_SUBMIT_PAYMENT = 'montonio:checkout.submitPayment',
     CHECKOUT_START_PAYMENT_AUTH = 'montonio:checkout.startPaymentAuth',
-    CHECKOUT_SEND_PAYMENT_AUTH_DATA = 'montonio:checkout.sendPaymentAuthData',
-    CHECKOUT_PAYMENT_AUTH_COMPONENT_READY = 'montonio:checkout.paymentAuthComponentReady',
-    CHECKOUT_PAYMENT_AUTH_COMPLETED = 'montonio:checkout.paymentAuthCompleted',
     CHECKOUT_PAYMENT_COMPLETED = 'montonio:checkout.paymentCompleted',
     CHECKOUT_PAYMENT_FAILED = 'montonio:checkout.paymentFailed',
-    CHECKOUT_SEND_PAYMENT_FAILED_DATA = 'montonio:checkout.sendPaymentFailedData',
     CHECKOUT_HEIGHT_CHANGED = 'montonio:checkout.heightChanged',
     CHECKOUT_VALIDATE_FIELDS = 'montonio:checkout.validateFields',
     CHECKOUT_VALIDATE_FIELDS_RESULT = 'montonio:checkout.validateFieldsResult',
@@ -40,6 +27,12 @@ export type Messages =
           };
       }
     | {
+          name: MessageTypeEnum.CHECKOUT_CHANGE_COUNTRY;
+          payload: {
+              country: string;
+          };
+      }
+    | {
           name: MessageTypeEnum.CHECKOUT_SUBMIT_PAYMENT;
       }
     | {
@@ -47,19 +40,6 @@ export type Messages =
           payload: {
               paymentAuthData: PaymentAuthMessageData;
           };
-      }
-    | {
-          name: MessageTypeEnum.CHECKOUT_SEND_PAYMENT_AUTH_DATA;
-          payload: {
-              paymentAuthData: PaymentAuthMessageData;
-          };
-      }
-    | {
-          name: MessageTypeEnum.CHECKOUT_PAYMENT_AUTH_COMPONENT_READY;
-      }
-    | {
-          name: MessageTypeEnum.CHECKOUT_PAYMENT_AUTH_COMPLETED;
-          payload: unknown;
       }
     | {
           name: MessageTypeEnum.CHECKOUT_PAYMENT_COMPLETED;
@@ -71,10 +51,6 @@ export type Messages =
       }
     | {
           name: MessageTypeEnum.CHECKOUT_PAYMENT_FAILED;
-          payload: PaymentFailedMessageData;
-      }
-    | {
-          name: MessageTypeEnum.CHECKOUT_SEND_PAYMENT_FAILED_DATA;
           payload: PaymentFailedMessageData;
       }
     | {
@@ -115,9 +91,8 @@ export type Messages =
 export type MessageByType<T extends MessageTypeEnum> = Extract<Messages, { name: T }>;
 
 export interface PaymentAuthMessageData {
-    type: 'redirect' | 'embedded';
-    embeddedUrl?: string;
-    redirectUrl?: string;
+    type: 'redirect';
+    redirectUrl: string;
     redirectMethod?: string;
     formData?: Record<string, string>;
     originalPaymentMethodData?: unknown;

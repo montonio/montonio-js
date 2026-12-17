@@ -15,6 +15,13 @@ export interface CheckoutOptions {
     locale?: LocaleEnum;
 
     /**
+     * The shopper's country as a two-letter code, for example their billing country.
+     * The bank list opens on it when that country has banks for the order's currency.
+     * Defaults to the store's country
+     */
+    country?: string;
+
+    /**
      * Environment to use
      * Defaults to 'production'
      */
@@ -37,7 +44,19 @@ export interface CheckoutOptions {
     onActionRequired?: (payload: ActionRequiredPayload) => void;
 }
 
-export type UpdatableCheckoutOptions = Pick<Partial<CheckoutOptions>, 'locale'>;
+export type UpdatableCheckoutOptions = Pick<Partial<CheckoutOptions>, 'locale' | 'country'>;
+
+export type ElementName = 'payment';
+
+export type ElementPaymentMethod = 'all' | 'cardPayments' | 'paymentInitiation';
+
+export interface PaymentElementOptions {
+    /**
+     * What the element shows: 'all' (the whole payment step, the default), 'cardPayments' (the card form and
+     * wallets) or 'paymentInitiation' (banks)
+     */
+    paymentMethod?: ElementPaymentMethod;
+}
 
 export enum ActionRequiredActionEnum {
     /*
